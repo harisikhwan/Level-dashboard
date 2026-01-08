@@ -1,0 +1,3327 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FIMA Building Services - 21 Tank Level Monitoring</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --critical: #ea4335;     /* High High & Low Low */
+            --warning: #f9ab00;      /* High & Low */
+            --normal: #0d9d58;       /* Normal range */
+            --safe: #1a73e8;         /* Optimal range */
+            --bg-light: #f8f9fa;
+            --card-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            --border-radius: 12px;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', 'Inter', sans-serif;
+        }
+        
+        body {
+            background: #f5f7fa;
+            color: #333;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        
+        .container {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            min-height: 100vh;
+        }
+        
+        /* Sidebar Styles */
+        .sidebar {
+            background: white;
+            padding: 25px 20px;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.05);
+            border-right: 1px solid #e0e0e0;
+            overflow-y: auto;
+            height: 100vh;
+            position: sticky;
+            top: 0;
+        }
+        
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 25px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .logo h1 {
+            font-size: 18px;
+            color: #1a73e8;
+        }
+        
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #e8f0fe;
+            padding: 10px 15px;
+            border-radius: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--normal);
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        
+        .location {
+            background: #f8f9fa;
+            padding: 12px 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+        
+        .location i {
+            color: #1a73e8;
+            margin-right: 8px;
+        }
+        
+        .threshold-info {
+            background: #f0f7ff;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-size: 13px;
+        }
+        
+        .threshold-info h4 {
+            margin-bottom: 12px;
+            color: #1a73e8;
+        }
+        
+        .threshold-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            padding-bottom: 6px;
+            border-bottom: 1px dashed #ddd;
+            font-size: 12px;
+        }
+        
+        .threshold-value {
+            font-weight: 600;
+        }
+        
+        .summary-stats {
+            margin-top: 20px;
+        }
+        
+        .stat-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+        
+        /* Main Content Styles */
+        .main-content {
+            padding: 25px 30px;
+            overflow-y: auto;
+        }
+        
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .header h2 {
+            color: #202124;
+            font-size: 24px;
+        }
+        
+        .header-controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+        
+        .date-time {
+            color: #5f6368;
+            font-size: 14px;
+        }
+        
+        .refresh-btn {
+            background: #1a73e8;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.3s;
+        }
+        
+        .refresh-btn:hover {
+            background: #0d62d9;
+            transform: translateY(-1px);
+        }
+        
+        .refresh-btn.refreshing {
+            background: #f9ab00;
+            pointer-events: none;
+        }
+        
+        .refresh-btn.refreshing i {
+            animation: spin 1s linear infinite;
+        }
+        
+        /* Dashboard Summary Cards */
+        .summary-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+        
+        .summary-card {
+            background: white;
+            padding: 20px;
+            border-radius: var(--border-radius);
+            box-shadow: var(--card-shadow);
+            border-left: 4px solid;
+            transition: transform 0.3s;
+        }
+        
+        .summary-card:hover {
+            transform: translateY(-3px);
+        }
+        
+        .summary-card.critical { border-left-color: var(--critical); }
+        .summary-card.warning { border-left-color: var(--warning); }
+        .summary-card.normal { border-left-color: var(--normal); }
+        .summary-card.safe { border-left-color: var(--safe); }
+        
+        .summary-card h3 {
+            font-size: 13px;
+            color: #5f6368;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .summary-value {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 5px;
+        }
+        
+        .summary-card.critical .summary-value { color: var(--critical); }
+        .summary-card.warning .summary-value { color: var(--warning); }
+        .summary-card.normal .summary-value { color: var(--normal); }
+        .summary-card.safe .summary-value { color: var(--safe); }
+        
+        .summary-detail {
+            font-size: 12px;
+            color: #5f6368;
+        }
+        
+        /* Tank Grid - 21 Tanks - FULL VIEW NO SCROLL */
+        .tank-grid-section {
+            background: white;
+            padding: 25px;
+            border-radius: var(--border-radius);
+            box-shadow: var(--card-shadow);
+            margin-bottom: 25px;
+        }
+        
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        
+        .section-header h3 {
+            color: #202124;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .search-box {
+            padding: 8px 15px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            width: 250px;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+        
+        .search-box:focus {
+            outline: none;
+            border-color: #1a73e8;
+            box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.2);
+        }
+        
+        /* TANK GRID - FULL VIEW (semua tank kelihatan tanpa scroll) */
+        .tanks-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 20px;
+            height: auto;
+            min-height: auto;
+            padding-right: 10px;
+        }
+        
+        .tank-card {
+            background: white;
+            border-radius: 10px;
+            padding: 18px;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+            border: 1px solid #eee;
+            transition: all 0.3s;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .tank-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+        }
+        
+        .tank-card.critical { border-left: 5px solid var(--critical); }
+        .tank-card.warning { border-left: 5px solid var(--warning); }
+        .tank-card.normal { border-left: 5px solid var(--normal); }
+        .tank-card.safe { border-left: 5px solid var(--safe); }
+        
+        /* Refresh Animation for Tank Cards */
+        .tank-card.refreshing {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .tank-card.refreshing::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent);
+            animation: shine 1.5s ease-in-out infinite;
+            z-index: 1;
+        }
+        
+        .tank-card.refreshing::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(26, 115, 232, 0.03);
+            z-index: 0;
+        }
+        
+        .tank-card.refreshing .level-value {
+            animation: pulse-scale 1.2s ease-in-out infinite;
+        }
+        
+        .tank-card.refreshing .tank-liquid {
+            animation: liquid-update 1.5s ease-in-out;
+        }
+        
+        .tank-card.refreshing .tank-status {
+            animation: status-pulse 1.2s ease-in-out infinite;
+        }
+        
+        @keyframes shine {
+            0% { left: -100%; }
+            100% { left: 100%; }
+        }
+        
+        @keyframes pulse-scale {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        
+        @keyframes liquid-update {
+            0% { opacity: 0.8; }
+            50% { opacity: 1; }
+            100% { opacity: 0.8; }
+        }
+        
+        @keyframes status-pulse {
+            0% { box-shadow: 0 0 0 0 rgba(0,0,0,0.1); }
+            70% { box-shadow: 0 0 0 8px rgba(0,0,0,0); }
+            100% { box-shadow: 0 0 0 0 rgba(0,0,0,0); }
+        }
+        
+        /* Refresh indicator on tank card */
+        .refresh-indicator {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 20px;
+            height: 20px;
+            border: 2px solid #1a73e8;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            z-index: 2;
+            display: none;
+        }
+        
+        .tank-card.refreshing .refresh-indicator {
+            display: block;
+        }
+        
+        .tank-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #f0f0f0;
+            position: relative;
+            z-index: 2;
+        }
+        
+        .tank-name {
+            font-weight: 700;
+            color: #202124;
+            font-size: 18px;
+        }
+        
+        .tank-id {
+            font-size: 11px;
+            color: #5f6368;
+            background: #e8f0fe;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-weight: 600;
+            border: 1px solid #d2e3fc;
+        }
+        
+        /* Tank Visualization */
+        .tank-visualization {
+            display: flex;
+            align-items: flex-end;
+            gap: 15px;
+            margin: 20px 0;
+            height: 200px;
+            position: relative;
+            z-index: 2;
+        }
+        
+        .tank-container {
+            position: relative;
+            width: 90px;
+            height: 180px;
+            background: #f8f9fa;
+            border: 3px solid #d1d9e6;
+            border-radius: 8px 8px 4px 4px;
+            overflow: hidden;
+            box-shadow: inset 0 0 15px rgba(0,0,0,0.1);
+        }
+        
+        .tank-liquid {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            transition: height 1.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+            border-radius: 0 0 4px 4px;
+        }
+        
+        .liquid-wave {
+            position: absolute;
+            top: -8px;
+            width: 100%;
+            height: 16px;
+            background: inherit;
+            opacity: 0.7;
+            filter: blur(3px);
+        }
+        
+        .tank-markings {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        .marking {
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: 1px;
+            background: rgba(0,0,0,0.15);
+            font-size: 9px;
+            color: #666;
+            padding-left: 5px;
+        }
+        
+        .marking:nth-child(even) {
+            height: 2px;
+            background: rgba(0,0,0,0.2);
+        }
+        
+        .tank-level-display {
+            flex: 1;
+            text-align: center;
+            padding-bottom: 10px;
+            position: relative;
+            z-index: 2;
+        }
+        
+        .level-value {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 5px;
+            transition: all 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        
+        .tank-card.critical .level-value { color: var(--critical); }
+        .tank-card.warning .level-value { color: var(--warning); }
+        .tank-card.normal .level-value { color: var(--normal); }
+        .tank-card.safe .level-value { color: var(--safe); }
+        
+        .level-unit {
+            font-size: 14px;
+            color: #5f6368;
+            margin-bottom: 15px;
+        }
+        
+        .tank-status {
+            display: inline-block;
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            text-align: center;
+            width: 100%;
+            margin-top: 10px;
+            transition: all 0.5s ease;
+        }
+        
+        .status-critical { background: #fce8e6; color: var(--critical); }
+        .status-warning { background: #fef7e0; color: var(--warning); }
+        .status-normal { background: #e6f4ea; color: var(--normal); }
+        .status-safe { background: #e8f0fe; color: var(--safe); }
+        
+        .tank-actions {
+            margin-top: 15px;
+            display: flex;
+            gap: 8px;
+            position: relative;
+            z-index: 2;
+        }
+        
+        .view-graph-btn {
+            flex: 1;
+            padding: 8px 12px;
+            background: #1a73e8;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: all 0.3s;
+        }
+        
+        .view-graph-btn:hover {
+            background: #0d62d9;
+            transform: translateY(-1px);
+        }
+        
+        .tank-footer {
+            margin-top: 15px;
+            font-size: 11px;
+            color: #888;
+            text-align: center;
+            padding-top: 10px;
+            border-top: 1px dashed #eee;
+            position: relative;
+            z-index: 2;
+        }
+        
+        /* Level animation for real-time updates */
+        @keyframes liquidMove {
+            0% { transform: translateX(0) rotate(0deg); }
+            25% { transform: translateX(-3px) rotate(0.8deg); }
+            50% { transform: translateX(0) rotate(0deg); }
+            75% { transform: translateX(3px) rotate(-0.8deg); }
+            100% { transform: translateX(0) rotate(0deg); }
+        }
+        
+        .tank-liquid.animating .liquid-wave {
+            animation: liquidMove 4s infinite ease-in-out;
+        }
+        
+        /* Statistics Section */
+        .stats-section {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 25px;
+            margin-bottom: 25px;
+        }
+        
+        .detailed-stats, .alerts-panel {
+            background: white;
+            padding: 25px;
+            border-radius: var(--border-radius);
+            box-shadow: var(--card-shadow);
+        }
+        
+        .detailed-stats h3, .alerts-panel h3 {
+            margin-bottom: 20px;
+            color: #202124;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .stats-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .stats-table th {
+            text-align: left;
+            padding: 12px 15px;
+            border-bottom: 2px solid #eee;
+            color: #5f6368;
+            font-weight: 600;
+            font-size: 13px;
+        }
+        
+        .stats-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #eee;
+            color: #202124;
+        }
+        
+        .stats-table tr:hover {
+            background: #f8f9fa;
+        }
+        
+        /* Alerts Panel */
+        .alerts-list {
+            max-height: 500px;
+            overflow-y: auto;
+        }
+        
+        .alert-item {
+            padding: 12px 15px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            border-left: 4px solid;
+            font-size: 13px;
+            transition: transform 0.2s;
+        }
+        
+        .alert-item:hover {
+            transform: translateX(3px);
+        }
+        
+        .alert-critical { border-left-color: var(--critical); background: #ffebee; }
+        .alert-warning { border-left-color: var(--warning); background: #fff8e1; }
+        
+        .alert-time {
+            font-size: 11px;
+            color: #888;
+            margin-top: 5px;
+        }
+        
+        /* Auto-refresh indicator */
+        .auto-refresh-indicator {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #1a73e8;
+            color: white;
+            padding: 10px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 4px 12px rgba(26, 115, 232, 0.3);
+            z-index: 100;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.3s;
+        }
+        
+        .auto-refresh-indicator.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        
+        .auto-refresh-indicator i {
+            animation: spin 1s linear infinite;
+        }
+        
+        /* Modal Graph Styles */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .modal-content {
+            background: white;
+            width: 90%;
+            max-width: 1200px;
+            height: 80%;
+            border-radius: 12px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .modal-header h3 {
+            color: #202124;
+            font-size: 20px;
+        }
+        
+        .refresh-graph-btn, .export-data-btn {
+            background: #1a73e8;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.3s;
+        }
+        
+        .export-data-btn {
+            background: #0d9d58;
+        }
+        
+        .export-data-btn:hover {
+            background: #0b8a4d;
+            transform: translateY(-1px);
+        }
+        
+        .refresh-graph-btn:hover, .export-data-btn:hover {
+            transform: translateY(-1px);
+        }
+        
+        .refresh-graph-btn:active, .export-data-btn:active {
+            transform: translateY(0);
+        }
+        
+        .refresh-graph-btn:disabled, .export-data-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .export-data-btn.exporting {
+            background: #f9ab00;
+        }
+        
+        .export-data-btn.success {
+            background: #0d9d58;
+            animation: success-pulse 1.5s ease-in-out;
+        }
+        
+        @keyframes success-pulse {
+            0% { box-shadow: 0 0 0 0 rgba(13, 157, 88, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(13, 157, 88, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(13, 157, 88, 0); }
+        }
+        
+        .close-modal {
+            background: none;
+            border: none;
+            font-size: 28px;
+            cursor: pointer;
+            color: #666;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            transition: all 0.3s;
+        }
+        
+        .close-modal:hover {
+            background: #f5f5f5;
+            color: #333;
+        }
+        
+        .time-range-buttons {
+            display: flex;
+            gap: 10px;
+            margin: 15px 0;
+            flex-wrap: wrap;
+        }
+        
+        .time-range-btn {
+            padding: 8px 15px;
+            background: #e8f0fe;
+            border: 1px solid #d2e3fc;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.3s;
+        }
+        
+        .time-range-btn:hover {
+            background: #d2e3fc;
+        }
+        
+        .time-range-btn.active {
+            background: #1a73e8;
+            color: white;
+            border-color: #1a73e8;
+        }
+        
+        .graph-container {
+            width: 100%;
+            height: calc(100% - 150px);
+            position: relative;
+            flex: 1;
+        }
+        
+        .graph-stats {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            font-size: 13px;
+        }
+        
+        .graph-stat-item {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .graph-stat-label {
+            color: #5f6368;
+            font-size: 12px;
+            margin-bottom: 4px;
+        }
+        
+        .graph-stat-value {
+            font-weight: 600;
+            font-size: 16px;
+        }
+        
+        /* Footer */
+        .footer {
+            text-align: center;
+            padding: 20px;
+            color: #5f6368;
+            font-size: 13px;
+            border-top: 1px solid #eee;
+            margin-top: 20px;
+            background: white;
+            border-radius: var(--border-radius);
+            box-shadow: var(--card-shadow);
+        }
+        
+        /* Responsive */
+        @media (max-width: 1200px) {
+            .stats-section {
+                grid-template-columns: 1fr;
+            }
+            .tanks-grid {
+                grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            }
+        }
+        
+        @media (max-width: 992px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+            .sidebar {
+                display: none;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .summary-cards {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .tanks-grid {
+                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            }
+            .header {
+                flex-direction: column;
+                gap: 15px;
+                align-items: flex-start;
+            }
+            .header-controls {
+                width: 100%;
+                justify-content: space-between;
+            }
+            .modal-header {
+                flex-direction: column;
+                gap: 15px;
+                align-items: flex-start;
+            }
+            .modal-header h3 {
+                width: 100%;
+            }
+            .modal-content {
+                width: 95%;
+                height: 90%;
+                padding: 15px;
+            }
+        }
+        
+        @media (max-width: 480px) {
+            .summary-cards {
+                grid-template-columns: 1fr;
+            }
+            .tanks-grid {
+                grid-template-columns: 1fr;
+            }
+            .tank-visualization {
+                flex-direction: column;
+                align-items: center;
+                height: auto;
+            }
+            .tank-container {
+                width: 120px;
+                height: 150px;
+            }
+            .graph-stats {
+                grid-template-columns: 1fr;
+            }
+            .time-range-buttons {
+                justify-content: center;
+            }
+            .time-range-btn {
+                flex: 1;
+                text-align: center;
+                min-width: 70px;
+            }
+        }
+        
+        /* Scrollbar Styling */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 10px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+        
+        /* Loading Animation */
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #5f6368;
+        }
+        
+        .loading-spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #1a73e8;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* Progress bar for operational status */
+        .progress-container {
+            height: 6px;
+            background: #f0f0f0;
+            border-radius: 3px;
+            margin: 8px 0;
+            overflow: hidden;
+        }
+        
+        .progress-bar {
+            height: 100%;
+            transition: width 1s ease-in-out;
+        }
+        
+        .progress-normal { background: var(--normal); }
+        .progress-warning { background: var(--warning); }
+        .progress-critical { background: var(--critical); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="logo">
+                <i class="fas fa-industry" style="color: #1a73e8; font-size: 24px;"></i>
+                <h1>FIMA Tank Monitoring</h1>
+            </div>
+            
+            <div class="status-indicator">
+                <div class="status-dot"></div>
+                <span id="connectionStatus">Connecting...</span>
+            </div>
+            
+            <div class="location">
+                <i class="fas fa-map-marker-alt"></i>
+                <span>Tanjung Langsat Terminal</span>
+            </div>
+            
+            <div class="threshold-info">
+                <h4><i class="fas fa-ruler-vertical"></i> Threshold Levels</h4>
+                <div class="threshold-item">
+                    <span style="color: var(--critical); font-weight: 600;">High High</span>
+                    <span class="threshold-value">≥ 19.994</span>
+                </div>
+                <div class="threshold-item">
+                    <span style="color: var(--warning); font-weight: 600;">High</span>
+                    <span class="threshold-value">19.537 - 19.993</span>
+                </div>
+                <div class="threshold-item">
+                    <span style="color: var(--warning); font-weight: 600;">Low</span>
+                    <span class="threshold-value">0.601 - 1.000</span>
+                </div>
+                <div class="threshold-item">
+                    <span style="color: var(--critical); font-weight: 600;">Low Low</span>
+                    <span class="threshold-value">≤ 0.600</span>
+                </div>
+                <div class="threshold-item">
+                    <span style="color: var(--normal); font-weight: 600;">Normal Range</span>
+                    <span class="threshold-value">1.001 - 19.536</span>
+                </div>
+            </div>
+            
+            <div class="summary-stats" id="sidebarStats">
+                <div class="stat-item">
+                    <span>Total Tanks:</span>
+                    <span id="totalTanks">21</span>
+                </div>
+                <div class="stat-item">
+                    <span>Normal:</span>
+                    <span id="normalCount" style="color: var(--normal);">0</span>
+                </div>
+                <div class="stat-item">
+                    <span>High/Low:</span>
+                    <span id="warningCount" style="color: var(--warning);">0</span>
+                </div>
+                <div class="stat-item">
+                    <span>High High/Low Low:</span>
+                    <span id="criticalCount" style="color: var(--critical);">0</span>
+                </div>
+                <div class="stat-item">
+                    <span>Last Update:</span>
+                    <span id="lastUpdateTime">--:--</span>
+                </div>
+                <div class="stat-item">
+                    <span>Next Refresh:</span>
+                    <span id="nextRefreshTime">10s</span>
+                </div>
+            </div>
+            
+            <div style="margin-top: 30px;">
+                <h4 style="font-size: 14px; margin-bottom: 10px; color: #5f6368;">
+                    <i class="fas fa-info-circle"></i> Status Legend
+                </h4>
+                <div style="font-size: 12px; line-height: 1.6;">
+                    <div style="display: flex; align-items: center; margin-bottom: 5px;">
+                        <div style="width: 12px; height: 12px; background: var(--critical); border-radius: 2px; margin-right: 8px;"></div>
+                        <span>High High / Low Low (Critical)</span>
+                    </div>
+                    <div style="display: flex; align-items: center; margin-bottom: 5px;">
+                        <div style="width: 12px; height: 12px; background: var(--warning); border-radius: 2px; margin-right: 8px;"></div>
+                        <span>High / Low (Warning)</span>
+                    </div>
+                    <div style="display: flex; align-items: center; margin-bottom: 5px;">
+                        <div style="width: 12px; height: 12px; background: var(--normal); border-radius: 2px; margin-right: 8px;"></div>
+                        <span>Normal</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Main Content -->
+        <div class="main-content">
+            <!-- Header -->
+            <div class="header">
+                <h2>21 Tank Level Monitoring System</h2>
+                <div class="header-controls">
+                    <div class="date-time">
+                        <i class="far fa-clock"></i>
+                        <span id="currentDateTime"></span>
+                    </div>
+                    <button class="refresh-btn" onclick="manualRefreshData()">
+                        <i class="fas fa-sync-alt"></i>
+                        <span id="refreshBtnText">Refresh Data</span>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Summary Cards -->
+            <div class="summary-cards">
+                <div class="summary-card" id="operationalCard">
+                    <h3><i class="fas fa-cogs"></i> Operational Status</h3>
+                    <div class="summary-value" id="operationalValue">--%</div>
+                    <div class="summary-detail" id="operationalDetail">--/21 tanks normal</div>
+                    <div class="progress-container">
+                        <div class="progress-bar progress-normal" id="operationalProgress" style="width: 0%"></div>
+                    </div>
+                </div>
+                
+                <div class="summary-card" id="maxLevelCard">
+                    <h3><i class="fas fa-arrow-up"></i> Highest Level</h3>
+                    <div class="summary-value" id="maxLevelValue">--</div>
+                    <div class="summary-detail" id="maxTankDetail">TJ --</div>
+                </div>
+                
+                <div class="summary-card" id="minLevelCard">
+                    <h3><i class="fas fa-arrow-down"></i> Lowest Level</h3>
+                    <div class="summary-value" id="minLevelValue">--</div>
+                    <div class="summary-detail" id="minTankDetail">TJ --</div>
+                </div>
+                
+                <div class="summary-card" id="statusCard">
+                    <h3><i class="fas fa-check-circle"></i> System Status</h3>
+                    <div class="summary-value" id="systemStatus">--</div>
+                    <div class="summary-detail" id="systemDetail">Loading...</div>
+                </div>
+            </div>
+            
+            <!-- 21 Tank Grid - SEMUA TANK NAMPAK TANPA SCROLL -->
+            <div class="tank-grid-section">
+                <div class="section-header">
+                    <h3><i class="fas fa-water"></i> All 21 Tanks <span id="dataCount">(0/21)</span></h3>
+                    <input type="text" class="search-box" id="tankSearch" placeholder="Search tanks (e.g.: TJ01, TJ05, TJ10...)" onkeyup="filterTanks()">
+                </div>
+                
+                <div class="tanks-grid" id="tanksGrid">
+                    <div class="loading">
+                        <div class="loading-spinner"></div>
+                        <p>Loading REAL data from Supabase...</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Statistics and Alerts -->
+            <div class="stats-section">
+                <div class="detailed-stats">
+                    <h3><i class="fas fa-chart-bar"></i> Detailed Statistics</h3>
+                    <table class="stats-table">
+                        <thead>
+                            <tr>
+                                <th>Metric</th>
+                                <th>Value</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="detailedStats">
+                            <tr><td colspan="3" style="text-align: center; padding: 30px;">Loading statistics...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                
+                <div class="alerts-panel">
+                    <h3><i class="fas fa-exclamation-triangle"></i> Active Alerts <span id="alertCount">(0)</span></h3>
+                    <div class="alerts-list" id="alertsList">
+                        <div class="loading">
+                            <div class="loading-spinner" style="width: 30px; height: 30px;"></div>
+                            <p>Loading alerts...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="footer">
+                <p>FIMA Building Services Tank Monitoring System | <span id="refreshStatus">Auto-refresh: <span id="refreshTimer">10</span>s</span></p>
+                <p>Connected to Database | Last sync: <span id="lastSyncTime">--:--:--</span> | <span id="dataTimestamp">No data yet</span></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Auto-refresh indicator -->
+    <div class="auto-refresh-indicator" id="autoRefreshIndicator">
+        <i class="fas fa-sync-alt"></i>
+        <span>Updating tank data...</span>
+    </div>
+
+    <!-- Graph Modal -->
+    <div class="modal-overlay" id="graphModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-chart-line"></i> <span id="graphTitle">Tank Graph</span></h3>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <!-- BUTTON EXPORT DITAMBAH DI SINI -->
+                    <button class="export-data-btn" onclick="exportTankData()" title="Export to CSV">
+                        <i class="fas fa-download"></i> Export Data
+                    </button>
+                    <button class="refresh-graph-btn" onclick="refreshGraphData()">
+                        <i class="fas fa-sync-alt"></i> Refresh Graph
+                    </button>
+                    <button class="close-modal" onclick="closeGraphModal()">&times;</button>
+                </div>
+            </div>
+            
+            <div class="time-range-buttons">
+                <button class="time-range-btn active" onclick="changeTimeRange('24h')">24 Jam</button>
+                <button class="time-range-btn" onclick="changeTimeRange('7d')">7 Hari</button>
+                <button class="time-range-btn" onclick="changeTimeRange('30d')">30 Hari</button>
+                <button class="time-range-btn" onclick="changeTimeRange('all')">Semua Data</button>
+            </div>
+            
+            <div class="graph-container">
+                <canvas id="tankChart"></canvas>
+            </div>
+            
+            <div class="graph-stats" id="graphStats">
+                <div class="graph-stat-item">
+                    <span class="graph-stat-label">Data Points</span>
+                    <span class="graph-stat-value" id="statPoints">0</span>
+                </div>
+                <div class="graph-stat-item">
+                    <span class="graph-stat-label">Average Level</span>
+                    <span class="graph-stat-value" id="statAvg">0 m</span>
+                </div>
+                <div class="graph-stat-item">
+                    <span class="graph-stat-label">Max Level</span>
+                    <span class="graph-stat-value" id="statMax">0 m</span>
+                </div>
+                <div class="graph-stat-item">
+                    <span class="graph-stat-label">Min Level</span>
+                    <span class="graph-stat-value" id="statMin">0 m</span>
+                </div>
+                <div class="graph-stat-item">
+                    <span class="graph-stat-label">Current Status</span>
+                    <span class="graph-stat-value" id="statStatus">--</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <script>
+        // KONFIGURASI SUPABASE ANDA
+        const SUPABASE_URL = 'https://atuxjqeiaeklfvqzyisd.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0dXhqcWVpYWVrbGZ2cXp5aXNkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY0ODYwNTEsImV4cCI6MjA4MjA2MjA1MX0.wWcjKGZwpkBR2BhkpYPErGPYdghOw6QYluiDcEEx6q0';
+        
+        // Initialize Supabase client
+        let supabaseClient;
+        let tankData = [];
+        let realTimeInterval;
+        let autoRefreshInterval;
+        let lastDataTimestamp = null;
+        let refreshCountdown = 10;
+        let isRefreshing = false;
+        
+        // Variables for graph functionality
+        let tankChart = null;
+        let currentTankId = null;
+        let currentTimeRange = '24h';
+        let currentGraphData = []; // Simpan data sejarah untuk export
+        
+        // Threshold levels untuk tank
+        const THRESHOLDS = {
+            HIGH_HIGH: 19.994,
+            HIGH: 19.537,
+            LOW: 1.000,
+            LOW_LOW: 0.600
+        };
+        
+        // Nama tank untuk display TJ01 hingga TJ21
+        const tankNames = {
+            "TJ01": "TJ01",
+            "TJ02": "TJ02", 
+            "TJ03": "TJ03",
+            "TJ04": "TJ04",
+            "TJ05": "TJ05",
+            "TJ06": "TJ06",
+            "TJ07": "TJ07",
+            "TJ08": "TJ08",
+            "TJ09": "TJ09",
+            "TJ10": "TJ10",
+            "TJ11": "TJ11",
+            "TJ12": "TJ12",
+            "TJ13": "TJ13",
+            "TJ14": "TJ14",
+            "TJ15": "TJ15",
+            "TJ16": "TJ16",
+            "TJ17": "TJ17",
+            "TJ18": "TJ18",
+            "TJ19": "TJ19",
+            "TJ20": "TJ20",
+            "TJ21": "TJ21"
+        };
+        
+        // =============================================
+        // FUNGSI DATA COMPRESSION UNTUK GRAF
+        // =============================================
+        
+        // Kompres data - hanya simpan titik bila nilai berubah
+        function compressDataForGraph(data, threshold = 0.001) {
+            if (!data || data.length <= 1) return data;
+            
+            const compressed = [];
+            let lastValue = null;
+            let lastTime = null;
+            
+            // Sort data mengikut masa (ascending)
+            const sortedData = [...data].sort((a, b) => 
+                new Date(a.created_at) - new Date(b.created_at)
+            );
+            
+            // Pastikan data pertama dan terakhir sentiasa ada
+            compressed.push(sortedData[0]); // Data pertama
+            lastValue = parseFloat(sortedData[0].value);
+            lastTime = new Date(sortedData[0].created_at);
+            
+            // Skip data pertengahan yang sama/tak berubah banyak
+            for (let i = 1; i < sortedData.length - 1; i++) {
+                const currentValue = parseFloat(sortedData[i].value);
+                const currentTime = new Date(sortedData[i].created_at);
+                
+                // Kira perbezaan nilai dan masa
+                const valueDiff = Math.abs(currentValue - lastValue);
+                const timeDiff = (currentTime - lastTime) / (1000 * 60 * 60); // dalam jam
+                
+                // Masukkan data jika:
+                // 1. Nilai berubah lebih dari threshold (0.001m)
+                // 2. Sudah lama tak ada data (lebih 24 jam)
+                // 3. Ini adalah data critical (HIGH HIGH atau LOW LOW)
+                if (valueDiff >= threshold || 
+                    timeDiff >= 24 || 
+                    isCriticalPoint(currentValue)) {
+                    
+                    compressed.push(sortedData[i]);
+                    lastValue = currentValue;
+                    lastTime = currentTime;
+                }
+            }
+            
+            // Pastikan data terakhir sentiasa ada
+            compressed.push(sortedData[sortedData.length - 1]);
+            
+            console.log(`Data compression: ${sortedData.length} -> ${compressed.length} points`);
+            return compressed;
+        }
+        
+        // Check jika titik critical
+        function isCriticalPoint(value) {
+            return value >= THRESHOLDS.HIGH_HIGH || value <= THRESHOLDS.LOW_LOW;
+        }
+        
+        // Smart downsampling - pertahankan important points
+        function smartDownsampling(data, maxPoints) {
+            if (data.length <= maxPoints) return data;
+            
+            const result = [];
+            const step = Math.ceil(data.length / maxPoints);
+            
+            // Ambil data setiap 'step', tapi pastikan titik critical tak hilang
+            for (let i = 0; i < data.length; i += step) {
+                const current = data[i];
+                const value = parseFloat(current.value);
+                
+                // Jika ini critical point, masukkan
+                if (isCriticalPoint(value)) {
+                    result.push(current);
+                    continue;
+                }
+                
+                // Check sekitar current point untuk perubahan drastic
+                let isSignificantChange = false;
+                if (i > 0 && i < data.length - 1) {
+                    const prev = parseFloat(data[i-1].value);
+                    const next = parseFloat(data[i+1].value);
+                    if (Math.abs(value - prev) > 0.05 || Math.abs(next - value) > 0.05) {
+                        isSignificantChange = true;
+                    }
+                }
+                
+                // Masukkan jika ada significant change atau ini 1%, 25%, 50%, 75%, 99% dari data
+                if (isSignificantChange || 
+                    i < step || 
+                    i > data.length - step ||
+                    i % (data.length * 0.25) < step) {
+                    result.push(current);
+                }
+            }
+            
+            // Pastikan data pertama dan terakhir sentiasa ada
+            if (!result.includes(data[0])) result.unshift(data[0]);
+            if (!result.includes(data[data.length-1])) result.push(data[data.length-1]);
+            
+            // Limit kepada maxPoints
+            return result.slice(0, maxPoints);
+        }
+        
+        // Fungsi untuk convert hex color ke rgba
+        function hexToRgbA(hex, alpha) {
+            let r = parseInt(hex.slice(1, 3), 16);
+            let g = parseInt(hex.slice(3, 5), 16);
+            let b = parseInt(hex.slice(5, 7), 16);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+        
+        // Fungsi untuk tentukan warna cairan berdasarkan status
+        function getLiquidColor(status) {
+            switch(status) {
+                case 'critical': return '#ea4335'; // Merah
+                case 'warning': return '#f9ab00';  // Kuning
+                case 'normal': return '#0d9d58';   // Hijau
+                default: return '#1a73e8';        // Biru
+            }
+        }
+        
+        // Inisialisasi Supabase
+        function initializeSupabase() {
+            try {
+                supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                console.log('Supabase initialized successfully');
+                return true;
+            } catch (error) {
+                console.error('Failed to initialize Supabase:', error);
+                return false;
+            }
+        }
+        
+        // Fungsi untuk tentukan status berdasarkan level
+        function getLevelStatus(level) {
+            if (level >= THRESHOLDS.HIGH_HIGH) {
+                return { 
+                    status: 'critical', 
+                    label: 'HIGH HIGH', 
+                    color: 'critical',
+                    icon: 'fa-exclamation-circle',
+                    alertType: 'critical',
+                    alertClass: 'alert-critical'
+                };
+            } else if (level >= THRESHOLDS.HIGH && level < THRESHOLDS.HIGH_HIGH) {
+                return { 
+                    status: 'warning', 
+                    label: 'HIGH', 
+                    color: 'warning',
+                    icon: 'fa-exclamation-triangle',
+                    alertType: 'warning',
+                    alertClass: 'alert-warning'
+                };
+            } else if (level <= THRESHOLDS.LOW_LOW) {
+                return { 
+                    status: 'critical', 
+                    label: 'LOW LOW', 
+                    color: 'critical',
+                    icon: 'fa-exclamation-circle',
+                    alertType: 'critical',
+                    alertClass: 'alert-critical'
+                };
+            } else if (level <= THRESHOLDS.LOW && level > THRESHOLDS.LOW_LOW) {
+                return { 
+                    status: 'warning', 
+                    label: 'LOW', 
+                    color: 'warning',
+                    icon: 'fa-exclamation-triangle',
+                    alertType: 'warning',
+                    alertClass: 'alert-warning'
+                };
+            } else {
+                // NORMAL RANGE: 1.001 - 19.536
+                return { 
+                    status: 'normal', 
+                    label: 'NORMAL', 
+                    color: 'normal',
+                    icon: 'fa-check',
+                    alertType: null,
+                    alertClass: null
+                };
+            }
+        }
+        
+        // Fungsi untuk buat tank card HTML dengan visual tank
+        function createTankCard(tank) {
+            const status = getLevelStatus(tank.value);
+            const timeAgo = getTimeAgo(new Date(tank.created_at));
+            // Normalize level untuk display (gunakan max 20m sebagai 100%)
+            const fillPercentage = Math.min(100, Math.max(0, (tank.value / 20) * 100));
+            const tankName = tankNames[tank.tag] || tank.tag;
+            const liquidColor = getLiquidColor(status.status);
+            
+            // Determine if tank has data
+            const hasData = tank.value > 0;
+            
+            return `
+                <div class="tank-card ${status.color}" data-tank-id="${tank.tag}" data-tank-name="${tankName.toLowerCase()}">
+                    <div class="refresh-indicator"></div>
+                    <div class="tank-header">
+                        <div class="tank-name">${tankName}</div>
+                        <div class="tank-id">${tank.tag}</div>
+                    </div>
+                    
+                    <!-- Tank Visualization -->
+                    <div class="tank-visualization">
+                        <div class="tank-container">
+                            <div class="tank-liquid animating" style="height: ${fillPercentage}%; background: ${liquidColor};">
+                                <div class="liquid-wave"></div>
+                            </div>
+                            <div class="tank-markings">
+                                <div class="marking" style="bottom: 0;">0m</div>
+                                <div class="marking" style="bottom: 25%;">5m</div>
+                                <div class="marking" style="bottom: 50%;">10m</div>
+                                <div class="marking" style="bottom: 75%;">15m</div>
+                                <div class="marking" style="bottom: 100%;">20m</div>
+                            </div>
+                        </div>
+                        
+                        <div class="tank-level-display">
+                            <div class="level-value">${tank.value.toFixed(3)}</div>
+                            <div class="level-unit">meters</div>
+                            <div class="tank-status status-${status.color}">
+                                <i class="fas ${status.icon}"></i> ${status.label}
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="tank-actions">
+                        <button class="view-graph-btn" onclick="showTankGraph('${tank.tag}')">
+                            <i class="fas fa-chart-line"></i> View Graph
+                        </button>
+                    </div>
+                    
+                    <div class="tank-footer">
+                        <div>Last reading: ${timeAgo}</div>
+                        ${!hasData ? '<div style="color: var(--critical); font-weight: 600;">NO DATA FROM SENSOR</div>' : ''}
+                    </div>
+                </div>
+            `;
+        }
+        
+        // Fungsi untuk update tank card dengan animation
+        function updateTankCard(tankId, newData) {
+            const tankCard = document.querySelector(`[data-tank-id="${tankId}"]`);
+            if (!tankCard) return;
+            
+            const oldValue = parseFloat(tankCard.querySelector('.level-value').textContent);
+            const newValue = newData.value;
+            const status = getLevelStatus(newValue);
+            const fillPercentage = Math.min(100, Math.max(0, (newValue / 20) * 100));
+            const liquidColor = getLiquidColor(status.status);
+            
+            // Add refreshing class untuk animation
+            tankCard.classList.add('refreshing');
+            
+            // Animate level value change
+            const levelValueEl = tankCard.querySelector('.level-value');
+            levelValueEl.textContent = newValue.toFixed(3);
+            
+            // Animate liquid level change
+            const tankLiquid = tankCard.querySelector('.tank-liquid');
+            tankLiquid.style.height = `${fillPercentage}%`;
+            tankLiquid.style.background = liquidColor;
+            
+            // Update status
+            const tankStatus = tankCard.querySelector('.tank-status');
+            tankStatus.className = `tank-status status-${status.color}`;
+            tankStatus.innerHTML = `<i class="fas ${status.icon}"></i> ${status.label}`;
+            
+            // Update card border color jika status berubah
+            tankCard.className = `tank-card ${status.color} refreshing`;
+            
+            // Update footer time
+            const timeAgo = getTimeAgo(new Date(newData.created_at));
+            tankCard.querySelector('.tank-footer div').textContent = `Last reading: ${timeAgo}`;
+            
+            // Remove refreshing class selepas animation selesai
+            setTimeout(() => {
+                tankCard.classList.remove('refreshing');
+            }, 1500);
+        }
+        
+        // ANIMATED AUTO-REFRESH FUNCTIONS
+        
+        // Fungsi untuk show auto-refresh indicator
+        function showAutoRefreshIndicator() {
+            const indicator = document.getElementById('autoRefreshIndicator');
+            indicator.classList.add('show');
+            
+            setTimeout(() => {
+                indicator.classList.remove('show');
+            }, 3000);
+        }
+        
+        // Fungsi untuk update refresh countdown
+        function updateRefreshCountdown() {
+            const refreshTimer = document.getElementById('refreshTimer');
+            const nextRefreshTime = document.getElementById('nextRefreshTime');
+            
+            if (refreshCountdown > 0) {
+                refreshCountdown--;
+                refreshTimer.textContent = refreshCountdown;
+                nextRefreshTime.textContent = `${refreshCountdown}s`;
+            } else {
+                refreshCountdown = 10;
+                refreshTimer.textContent = '10';
+                nextRefreshTime.textContent = '10s';
+            }
+        }
+        
+        // Fungsi untuk manual refresh data
+        async function manualRefreshData() {
+            const refreshBtn = document.querySelector('.refresh-btn');
+            const refreshBtnText = document.getElementById('refreshBtnText');
+            
+            // Disable button and show loading
+            refreshBtn.classList.add('refreshing');
+            refreshBtnText.textContent = 'Refreshing...';
+            
+            // Show auto-refresh indicator
+            showAutoRefreshIndicator();
+            
+            // Reset countdown
+            refreshCountdown = 10;
+            document.getElementById('refreshTimer').textContent = '10';
+            document.getElementById('nextRefreshTime').textContent = '10s';
+            
+            // Load data
+            await loadRealTankData(true);
+            
+            // Re-enable button
+            setTimeout(() => {
+                refreshBtn.classList.remove('refreshing');
+                refreshBtnText.textContent = 'Refresh Data';
+            }, 1000);
+        }
+        
+        // Fungsi untuk animated refresh semua tank
+        async function animatedRefreshAllTanks() {
+            if (isRefreshing) return;
+            isRefreshing = true;
+            
+            try {
+                // Show auto-refresh indicator
+                showAutoRefreshIndicator();
+                
+                // Add refreshing class to all tank cards
+                const tankCards = document.querySelectorAll('.tank-card');
+                tankCards.forEach(card => {
+                    card.classList.add('refreshing');
+                });
+                
+                // Load new data
+                await loadRealTankData(true);
+                
+                // Remove refreshing class selepas selesai
+                setTimeout(() => {
+                    tankCards.forEach(card => {
+                        card.classList.remove('refreshing');
+                    });
+                    isRefreshing = false;
+                }, 1500);
+                
+            } catch (error) {
+                console.error('Error during animated refresh:', error);
+                isRefreshing = false;
+                
+                // Remove refreshing class jika ada error
+                const tankCards = document.querySelectorAll('.tank-card');
+                tankCards.forEach(card => {
+                    card.classList.remove('refreshing');
+                });
+            }
+        }
+        
+        // EXPORT DATA FUNCTIONS (6 KOLOM SAHAJA)
+        
+        // Fungsi untuk export data tangki ke CSV
+        async function exportTankData() {
+            if (!currentTankId) return;
+            
+            const exportBtn = document.querySelector('.export-data-btn');
+            const originalHTML = exportBtn.innerHTML;
+            
+            // Tunjukkan loading state
+            exportBtn.classList.add('exporting');
+            exportBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Preparing...';
+            exportBtn.disabled = true;
+            
+            try {
+                console.log(`Exporting data for tank: ${currentTankId}, time range: ${currentTimeRange}`);
+                
+                // Gunakan data yang telah dimuat turun untuk graf
+                if (currentGraphData && currentGraphData.length > 0) {
+                    // Data sudah ada dari load graf
+                    const tankName = tankNames[currentTankId] || currentTankId;
+                    const exportData = prepareExportData(currentGraphData, tankName);
+                    downloadCSV(exportData, tankName, currentTimeRange);
+                    
+                    // Tunjukkan feedback berjaya
+                    exportBtn.classList.remove('exporting');
+                    exportBtn.classList.add('success');
+                    exportBtn.innerHTML = '<i class="fas fa-check"></i> Exported!';
+                    
+                    // Auto reset selepas 2 saat
+                    setTimeout(() => {
+                        resetExportButton(exportBtn, originalHTML);
+                    }, 2000);
+                    
+                    console.log(`Exported ${currentGraphData.length} records for ${currentTankId}`);
+                } else {
+                    // Jika tiada data graf, muat turun dari database
+                    let startDate = new Date();
+                    switch(currentTimeRange) {
+                        case '24h': startDate.setHours(startDate.getHours() - 24); break;
+                        case '7d': startDate.setDate(startDate.getDate() - 7); break;
+                        case '30d': startDate.setDate(startDate.getDate() - 30); break;
+                        case 'all': startDate = null; break;
+                    }
+                    
+                    let query = supabaseClient
+                        .from('tank_data')
+                        .select('*')
+                        .eq('tag', currentTankId)
+                        .order('created_at', { ascending: false });
+                        
+                    if (startDate) {
+                        query = query.gte('created_at', startDate.toISOString());
+                    }
+                    
+                    const { data, error } = await query;
+                    
+                    if (error) throw error;
+                    
+                    if (!data || data.length === 0) {
+                        alert('No data available to export for the selected time range.');
+                        resetExportButton(exportBtn, originalHTML);
+                        return;
+                    }
+                    
+                    // Sediakan data untuk export
+                    const tankName = tankNames[currentTankId] || currentTankId;
+                    const exportData = prepareExportData(data, tankName);
+                    
+                    // Buat dan download file CSV
+                    downloadCSV(exportData, tankName, currentTimeRange);
+                    
+                    // Tunjukkan feedback berjaya
+                    exportBtn.classList.remove('exporting');
+                    exportBtn.classList.add('success');
+                    exportBtn.innerHTML = '<i class="fas fa-check"></i> Exported!';
+                    
+                    // Auto reset selepas 2 saat
+                    setTimeout(() => {
+                        resetExportButton(exportBtn, originalHTML);
+                    }, 2000);
+                    
+                    // Log untuk debugging
+                    console.log(`Exported ${data.length} records for ${tankName}`);
+                }
+                
+            } catch (error) {
+                console.error('Export error:', error);
+                
+                // Tunjukkan error message
+                exportBtn.classList.remove('exporting');
+                exportBtn.classList.add('critical');
+                exportBtn.innerHTML = '<i class="fas fa-times"></i> Failed';
+                exportBtn.style.background = 'var(--critical)';
+                
+                // Reset selepas 3 saat
+                setTimeout(() => {
+                    resetExportButton(exportBtn, originalHTML);
+                }, 3000);
+                
+                alert('Failed to export data: ' + (error.message || 'Unknown error'));
+            }
+        }
+        
+        // Fungsi untuk sediakan data export (6 KOLOM SAHAJA)
+        function prepareExportData(rawData, tankName) {
+            // Sort by date ascending untuk timeline yang betul
+            const sortedData = [...rawData].sort((a, b) => 
+                new Date(a.created_at) - new Date(b.created_at)
+            );
+            
+            // Proses data untuk export - 6 KOLOM SAHAJA
+            return sortedData.map(record => {
+                const date = new Date(record.created_at);
+                const status = getLevelStatus(parseFloat(record.value));
+                
+                return {
+                    'Tank ID': record.tag,
+                    'Tank Name': tankName,
+                    'Date (Local)': date.toLocaleDateString('ms-MY', {
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                        weekday: 'short'
+                    }),
+                    'Time (Local)': date.toLocaleTimeString('ms-MY', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit'
+                    }),
+                    'Level (m)': parseFloat(record.value).toFixed(3),
+                    'Status': status.label
+                };
+            });
+        }
+        
+        // Fungsi untuk download CSV
+        function downloadCSV(data, tankName, timeRange) {
+            if (data.length === 0) return;
+            
+            // Tentukan nama file berdasarkan tank dan time range
+            const timestamp = new Date().toISOString().slice(0, 19).replace(/[:]/g, '-');
+            const timeRangeMap = {
+                '24h': '24_Hours',
+                '7d': '7_Days',
+                '30d': '30_Days',
+                'all': 'All_Data'
+            };
+            
+            const filename = `Tank_${tankName.replace(/\s+/g, '_')}_${timeRangeMap[timeRange]}_${timestamp}.csv`;
+            
+            // Convert data ke CSV format
+            const headers = Object.keys(data[0]);
+            const csvRows = [];
+            
+            // Add headers
+            csvRows.push(headers.join(','));
+            
+            // Add data rows
+            data.forEach(row => {
+                const values = headers.map(header => {
+                    const value = row[header];
+                    // Escape commas and quotes untuk CSV
+                    if (typeof value === 'string' && (value.includes(',') || value.includes('"'))) {
+                        return `"${value.replace(/"/g, '""')}"`;
+                    }
+                    return value;
+                });
+                csvRows.push(values.join(','));
+            });
+            
+            const csvString = csvRows.join('\n');
+            
+            // Create blob dan download
+            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            
+            if (navigator.msSaveBlob) { // IE 10+
+                navigator.msSaveBlob(blob, filename);
+            } else {
+                link.href = URL.createObjectURL(blob);
+                link.download = filename;
+                link.style.display = 'none';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+            
+            // Paparkan notifikasi
+            showExportNotification(data, tankName, timeRange, filename);
+        }
+        
+        // Fungsi untuk paparkan notifikasi export
+        function showExportNotification(data, tankName, timeRange, filename) {
+            // Create notification
+            const notification = document.createElement('div');
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                background: #0d9d58;
+                color: white;
+                padding: 15px 20px;
+                border-radius: 8px;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+                z-index: 1001;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                max-width: 400px;
+                animation: slideIn 0.3s ease-out;
+            `;
+            
+            notification.innerHTML = `
+                <i class="fas fa-check-circle" style="font-size: 20px;"></i>
+                <div>
+                    <strong>Data Exported Successfully!</strong>
+                    <div style="font-size: 12px; margin-top: 5px;">
+                        ${data.length} records from ${tankName}<br>
+                        Saved as: <code style="background: rgba(255,255,255,0.2); padding: 2px 5px; border-radius: 3px;">${filename}</code>
+                    </div>
+                </div>
+                <button onclick="this.parentElement.remove()" style="
+                    background: none; border: none; color: white; cursor: pointer; margin-left: auto;
+                ">&times;</button>
+            `;
+            
+            // Add CSS animation
+            const style = document.createElement('style');
+            style.textContent = `
+                @keyframes slideIn {
+                    from { transform: translateX(100%); opacity: 0; }
+                    to { transform: translateX(0); opacity: 1; }
+                }
+            `;
+            document.head.appendChild(style);
+            
+            // Add to document
+            document.body.appendChild(notification);
+            
+            // Auto remove selepas 5 saat
+            setTimeout(() => {
+                if (notification.parentElement) {
+                    notification.style.animation = 'slideIn 0.3s ease-out reverse';
+                    setTimeout(() => {
+                        if (notification.parentElement) {
+                            notification.remove();
+                        }
+                    }, 300);
+                }
+            }, 5000);
+        }
+        
+        // Fungsi untuk reset butang export
+        function resetExportButton(btn, originalHTML) {
+            btn.classList.remove('exporting', 'success', 'critical');
+            btn.innerHTML = originalHTML;
+            btn.disabled = false;
+            btn.style.background = '#0d9d58';
+        }
+        
+        // GRAPH FUNCTIONS
+        
+        // Fungsi untuk refresh data graf tanpa tutup modal
+        function refreshGraphData() {
+            if (!currentTankId) return;
+            
+            // Tunjukkan loading state
+            const graphContainer = document.querySelector('.graph-container');
+            graphContainer.innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <p>Refreshing graph data...</p>
+                </div>
+            `;
+            
+            // Animasikan butang refresh
+            const refreshBtn = document.querySelector('.refresh-graph-btn');
+            const originalHTML = refreshBtn.innerHTML;
+            refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading...';
+            refreshBtn.disabled = true;
+            
+            // Load data semula
+            loadTankHistoryData(currentTankId, currentTimeRange)
+                .finally(() => {
+                    // Reset butang selepas selesai
+                    setTimeout(() => {
+                        refreshBtn.innerHTML = originalHTML;
+                        refreshBtn.disabled = false;
+                        
+                        // Tunjukkan feedback berjaya
+                        refreshBtn.innerHTML = '<i class="fas fa-check"></i> Refreshed';
+                        refreshBtn.style.background = 'var(--normal)';
+                        
+                        setTimeout(() => {
+                            refreshBtn.innerHTML = originalHTML;
+                            refreshBtn.style.background = '#1a73e8';
+                        }, 1500);
+                    }, 300);
+                });
+        }
+        
+        // Fungsi untuk kira skala Y secara automatik berdasarkan data
+        function calculateYScale(values) {
+            if (!values || values.length === 0) {
+                return { min: 0, max: 20 };
+            }
+            
+            const minValue = Math.min(...values);
+            const maxValue = Math.max(...values);
+            
+            // Jika semua nilai 0 atau null
+            if (maxValue <= 0) {
+                return { min: 0, max: 20 };
+            }
+            
+            // Tambah margin untuk visibility yang lebih baik
+            let minScale = minValue;
+            let maxScale = maxValue;
+            
+            // Jika nilai minimum kurang dari 0, set ke 0
+            if (minScale < 0) {
+                minScale = 0;
+            }
+            
+            // Tambah buffer 10-15% untuk ruang atas dan bawah
+            const range = maxScale - minScale;
+            const buffer = Math.max(range * 0.15, 1); // Minimum buffer 1 meter
+            
+            minScale = Math.max(0, minScale - buffer);
+            maxScale = maxScale + buffer;
+            
+            // Round to nice numbers for better axis display
+            minScale = Math.floor(minScale * 10) / 10;
+            maxScale = Math.ceil(maxScale * 10) / 10;
+            
+            // Pastikan ada perbezaan minimum antara min dan max
+            if (maxScale - minScale < 5) {
+                maxScale = minScale + 5;
+            }
+            
+            return { min: minScale, max: maxScale };
+        }
+        
+        // Fungsi untuk buka modal graf
+        async function showTankGraph(tankId) {
+            currentTankId = tankId;
+            const modal = document.getElementById('graphModal');
+            const title = document.getElementById('graphTitle');
+            
+            title.textContent = `${tankNames[tankId] || tankId} - Historical Data`;
+            modal.style.display = 'flex';
+            
+            // Reset time range buttons
+            document.querySelectorAll('.time-range-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector('.time-range-btn').classList.add('active');
+            currentTimeRange = '24h';
+            
+            // Show loading state
+            document.querySelector('.graph-container').innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <p>Loading graph data...</p>
+                </div>
+            `;
+            
+            // Load data dan paparkan graf
+            await loadTankHistoryData(tankId, currentTimeRange);
+        }
+        
+        // Fungsi untuk tutup modal
+        function closeGraphModal() {
+            document.getElementById('graphModal').style.display = 'none';
+            if (tankChart) {
+                tankChart.destroy();
+                tankChart = null;
+            }
+        }
+        
+        // Fungsi untuk ubah time range
+        function changeTimeRange(range) {
+            currentTimeRange = range;
+            
+            // Update active button
+            document.querySelectorAll('.time-range-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            // Show loading state
+            document.querySelector('.graph-container').innerHTML = `
+                <div class="loading">
+                    <div class="loading-spinner"></div>
+                    <p>Loading ${range === '24h' ? '24 hours' : range === '7d' ? '7 days' : range === '30d' ? '30 days' : 'all'} data...</p>
+                </div>
+            `;
+            
+            // Reload data dengan range baru
+            if (currentTankId) {
+                loadTankHistoryData(currentTankId, range);
+            }
+        }
+        
+        // =============================================
+        // FUNGSI LOAD DATA SEJARAH DENGAN COMPRESSION
+        // =============================================
+        
+        async function loadTankHistoryData(tankId, timeRange = '24h') {
+            try {
+                // Kira tarikh mula berdasarkan timeRange
+                let startDate = new Date();
+                let allData = [];
+                let page = 0;
+                const limit = 1000; // Max data per query
+                
+                switch(timeRange) {
+                    case '24h': 
+                        startDate.setHours(startDate.getHours() - 24); 
+                        break;
+                    case '7d': 
+                        startDate.setDate(startDate.getDate() - 7); 
+                        break;
+                    case '30d': 
+                        startDate.setDate(startDate.getDate() - 30); 
+                        break;
+                    case 'all': 
+                        startDate = null; 
+                        break;
+                }
+                
+                console.log(`Loading historical data for ${tankId}, time range: ${timeRange}`);
+                
+                // Load data dengan PAGINATION untuk dapatkan SEMUA data
+                let hasMoreData = true;
+                let totalLoaded = 0;
+                
+                while (hasMoreData) {
+                    page++;
+                    
+                    // Query Supabase dengan pagination
+                    let query = supabaseClient
+                        .from('tank_data')
+                        .select('*')
+                        .eq('tag', tankId)
+                        .order('created_at', { ascending: true });
+                        
+                    if (startDate) {
+                        query = query.gte('created_at', startDate.toISOString());
+                    }
+                    
+                    // Pagination: skip dan limit
+                    const from = (page - 1) * limit;
+                    const to = from + limit - 1;
+                    query = query.range(from, to);
+                    
+                    const { data, error } = await query;
+                    
+                    if (error) throw error;
+                    
+                    if (data && data.length > 0) {
+                        allData = [...allData, ...data];
+                        totalLoaded += data.length;
+                        console.log(`Page ${page}: Loaded ${data.length} records, total: ${totalLoaded}`);
+                        
+                        // Jika data kurang dari limit, kita dah dapat semua
+                        if (data.length < limit) {
+                            hasMoreData = false;
+                        }
+                    } else {
+                        // No more data
+                        hasMoreData = false;
+                    }
+                    
+                    // Safety limit: jangan ambil lebih dari 10,000 records
+                    if (totalLoaded >= 10000) {
+                        console.log('Reached safety limit of 10,000 records');
+                        hasMoreData = false;
+                    }
+                }
+                
+                console.log(`Total raw data loaded: ${allData.length} records`);
+                
+                // APLIKASI DATA COMPRESSION untuk 30d dan all
+                let processedData = allData;
+                
+                if (timeRange === '30d' || timeRange === 'all') {
+                    // Untuk data banyak, kompres dengan threshold lebih besar
+                    const compressionThreshold = timeRange === 'all' ? 0.01 : 0.005;
+                    processedData = compressDataForGraph(allData, compressionThreshold);
+                    
+                    // Untuk graf smoother, ambil sample jika masih terlalu banyak (>800)
+                    if (processedData.length > 800) {
+                        processedData = smartDownsampling(processedData, 800);
+                    }
+                } else if (allData.length > 500) {
+                    // Untuk 7d juga mungkin banyak data
+                    processedData = compressDataForGraph(allData, 0.001);
+                    
+                    if (processedData.length > 400) {
+                        processedData = smartDownsampling(processedData, 400);
+                    }
+                } else if (allData.length > 200) {
+                    // Untuk 24h dengan data banyak
+                    processedData = compressDataForGraph(allData, 0.0005);
+                }
+                
+                console.log(`After compression: ${processedData.length} points for graph`);
+                
+                // Simpan data untuk export (full data)
+                currentGraphData = allData; // Simpan SEMUA data untuk export
+                
+                // Process data untuk graf (guna processedData yang dah dikompres)
+                const chartData = processChartData(processedData || []);
+                
+                // Paparkan graf
+                renderTankChart(chartData, tankId);
+                
+                // Update statistik (guna semua data)
+                updateGraphStats(allData || [], tankId);
+                
+            } catch (error) {
+                console.error('Error loading tank history:', error);
+                
+                // Show error in graph container
+                document.querySelector('.graph-container').innerHTML = `
+                    <div style="text-align: center; padding: 40px; color: #5f6368;">
+                        <i class="fas fa-exclamation-triangle" style="font-size: 48px; color: var(--critical); margin-bottom: 20px;"></i>
+                        <h3>Error Loading Data</h3>
+                        <p>${error.message || 'Failed to load historical data'}</p>
+                        <button onclick="loadTankHistoryData('${currentTankId}', '${currentTimeRange}')" 
+                                style="margin-top: 20px; padding: 10px 20px; background: #1a73e8; color: white; border: none; border-radius: 6px; cursor: pointer;">
+                            <i class="fas fa-redo"></i> Retry
+                        </button>
+                    </div>
+                `;
+                
+                // Update stats with error
+                document.getElementById('statPoints').textContent = '0';
+                document.getElementById('statAvg').textContent = 'Error';
+                document.getElementById('statMax').textContent = 'Error';
+                document.getElementById('statMin').textContent = 'Error';
+                document.getElementById('statStatus').textContent = 'ERROR';
+                
+                // Reset refresh button
+                const refreshBtn = document.querySelector('.refresh-graph-btn');
+                if (refreshBtn) {
+                    refreshBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Refresh Graph';
+                    refreshBtn.disabled = false;
+                    refreshBtn.style.background = '#1a73e8';
+                }
+            }
+        }
+        
+        // Process data untuk Chart.js dengan label optimization
+        function processChartData(data) {
+            if (!data || data.length === 0) {
+                return { labels: [], values: [], times: [] };
+            }
+            
+            // Untuk data yang dah dikompres, buat label lebih simple
+            const labels = data.map((item, index) => {
+                const date = new Date(item.created_at);
+                
+                // Untuk data banyak, tunjuk tarikh sahaja (tunjukkan index jika terlalu padat)
+                if (data.length > 500) {
+                    if (index % Math.ceil(data.length / 20) === 0 || 
+                        index === 0 || 
+                        index === data.length - 1) {
+                        return date.toLocaleDateString('ms-MY', { 
+                            day: 'numeric',
+                            month: 'short'
+                        });
+                    }
+                    return ''; // Kosong untuk label yang terlalu banyak
+                }
+                
+                if (currentTimeRange === '24h') {
+                    return date.toLocaleTimeString('ms-MY', { 
+                        hour: '2-digit', 
+                        minute: '2-digit'
+                    });
+                } else if (currentTimeRange === '7d') {
+                    return date.toLocaleDateString('ms-MY', { 
+                        weekday: 'short',
+                        day: 'numeric'
+                    });
+                } else {
+                    // 30d atau all - tunjuk tarikh sahaja
+                    return date.toLocaleDateString('ms-MY', { 
+                        day: 'numeric',
+                        month: 'short'
+                    });
+                }
+            });
+            
+            const values = data.map(item => parseFloat(item.value));
+            const times = data.map(item => new Date(item.created_at));
+            
+            return { labels, values, times };
+        }
+        
+        // Paparkan graf menggunakan Chart.js dengan line chart yang lebih bersih
+        function renderTankChart(chartData, tankId) {
+            const ctx = document.getElementById('tankChart');
+            
+            // Clear previous canvas and create new one
+            document.querySelector('.graph-container').innerHTML = '<canvas id="tankChart"></canvas>';
+            const newCtx = document.getElementById('tankChart').getContext('2d');
+            
+            // Destroy chart sedia ada
+            if (tankChart) {
+                tankChart.destroy();
+            }
+            
+            // Jika tiada data
+            if (chartData.values.length === 0) {
+                newCtx.font = '16px "Segoe UI", sans-serif';
+                newCtx.fillStyle = '#666';
+                newCtx.textAlign = 'center';
+                newCtx.textBaseline = 'middle';
+                newCtx.fillText('No historical data available', ctx.width / 2, ctx.height / 2);
+                return;
+            }
+            
+            // Dapatkan warna berdasarkan status terkini
+            const latestValue = chartData.values[chartData.values.length - 1] || 0;
+            const status = getLevelStatus(latestValue);
+            const lineColor = getLiquidColor(status.status);
+            
+            // Kira skala Y secara automatik
+            const yScale = calculateYScale(chartData.values);
+            
+            // Buat chart dengan styling yang lebih profesional
+            tankChart = new Chart(newCtx, {
+                type: 'line',
+                data: {
+                    labels: chartData.labels,
+                    datasets: [{
+                        label: `Level (meters) - ${tankId}`,
+                        data: chartData.values,
+                        borderColor: lineColor,
+                        backgroundColor: hexToRgbA(lineColor, 0.08),
+                        borderWidth: 2.2,
+                        fill: false, // NO fill area - lebih bersih untuk line chart
+                        tension: 0.2, // Sedikit curve untuk natural look
+                        pointRadius: 0, // Tiada titik default (clean look)
+                        pointHoverRadius: 5, // Hanya tunjuk titik ketika hover
+                        pointBackgroundColor: lineColor,
+                        pointBorderColor: '#ffffff',
+                        pointBorderWidth: 1.5,
+                        pointHoverBackgroundColor: '#ffffff',
+                        pointHoverBorderColor: lineColor,
+                        pointHoverBorderWidth: 2,
+                        cubicInterpolationMode: 'monotone', // Garis lebih natural
+                        segment: {
+                            borderColor: ctx => {
+                                // Optional: Color segments by threshold levels
+                                const value = ctx.p1.parsed.y;
+                                if (value >= THRESHOLDS.HIGH_HIGH) return 'rgba(234, 67, 53, 0.8)';
+                                if (value >= THRESHOLDS.HIGH) return 'rgba(249, 171, 0, 0.8)';
+                                if (value <= THRESHOLDS.LOW_LOW) return 'rgba(234, 67, 53, 0.8)';
+                                if (value <= THRESHOLDS.LOW) return 'rgba(249, 171, 0, 0.8)';
+                                return lineColor;
+                            }
+                        }
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { 
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                font: { 
+                                    size: 13,
+                                    family: "'Segoe UI', 'Inter', sans-serif",
+                                    weight: '500'
+                                },
+                                padding: 15,
+                                usePointStyle: true,
+                                pointStyle: 'line'
+                            }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(255, 255, 255, 0.95)',
+                            titleColor: '#202124',
+                            bodyColor: '#5f6368',
+                            borderColor: '#e0e0e0',
+                            borderWidth: 1,
+                            titleFont: { 
+                                size: 12,
+                                family: "'Segoe UI', 'Inter', sans-serif",
+                                weight: '600'
+                            },
+                            bodyFont: { 
+                                size: 13,
+                                family: "'Segoe UI', 'Inter', sans-serif" 
+                            },
+                            padding: 10,
+                            cornerRadius: 6,
+                            displayColors: true,
+                            boxPadding: 4,
+                            callbacks: {
+                                label: function(context) {
+                                    return `Level: ${context.parsed.y.toFixed(3)} m`;
+                                },
+                                labelColor: function(context) {
+                                    return {
+                                        borderColor: lineColor,
+                                        backgroundColor: lineColor,
+                                        borderWidth: 2,
+                                        borderRadius: 2
+                                    };
+                                },
+                                title: function(context) {
+                                    const index = context[0].dataIndex;
+                                    const date = chartData.times[index];
+                                    if (currentTimeRange === '24h') {
+                                        return date.toLocaleDateString('ms-MY', { 
+                                            weekday: 'short',
+                                            day: 'numeric',
+                                            month: 'short',
+                                            year: 'numeric'
+                                        }) + ' ' + date.toLocaleTimeString('ms-MY', { 
+                                            hour: '2-digit', 
+                                            minute: '2-digit'
+                                        });
+                                    } else {
+                                        return date.toLocaleDateString('ms-MY', { 
+                                            weekday: 'short',
+                                            day: 'numeric',
+                                            month: 'short',
+                                            year: 'numeric',
+                                            hour: '2-digit',
+                                            minute: '2-digit'
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Level (meters)',
+                                font: { 
+                                    size: 14, 
+                                    weight: '600',
+                                    family: "'Segoe UI', 'Inter', sans-serif"
+                                },
+                                color: '#202124',
+                                padding: { top: 0, bottom: 10 }
+                            },
+                            min: yScale.min,
+                            max: yScale.max,
+                            grid: { 
+                                color: 'rgba(0,0,0,0.06)',
+                                drawBorder: false,
+                                drawTicks: false
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toFixed(1) + ' m';
+                                },
+                                font: { 
+                                    size: 11,
+                                    family: "'Segoe UI', 'Inter', sans-serif"
+                                },
+                                color: '#5f6368',
+                                padding: 5,
+                                stepSize: (yScale.max - yScale.min) / 8 // Nice step size
+                            },
+                            border: {
+                                display: false
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: currentTimeRange === '24h' ? 'Time' : 'Date',
+                                font: { 
+                                    size: 14, 
+                                    weight: '600',
+                                    family: "'Segoe UI', 'Inter', sans-serif"
+                                },
+                                color: '#202124',
+                                padding: { top: 10, bottom: 0 }
+                            },
+                            grid: { 
+                                color: 'rgba(0,0,0,0.04)',
+                                drawBorder: false,
+                                drawTicks: false
+                            },
+                            ticks: {
+                                maxRotation: currentTimeRange === '24h' ? 0 : 45,
+                                minRotation: 0,
+                                font: { 
+                                    size: 10,
+                                    family: "'Segoe UI', 'Inter', sans-serif"
+                                },
+                                color: '#5f6368',
+                                padding: 5,
+                                autoSkip: true,
+                                maxTicksLimit: currentTimeRange === '24h' ? 12 : 10,
+                                // Untuk data banyak, show label setiap 10%
+                                callback: function(value, index) {
+                                    const labels = this.chart.data.labels;
+                                    // Jika label kosong, skip
+                                    if (!labels[index]) return '';
+                                    // Show label untuk selected points sahaja
+                                    return labels[index];
+                                }
+                            },
+                            border: {
+                                display: false
+                            }
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'nearest',
+                        axis: 'x'
+                    },
+                    elements: {
+                        line: {
+                            tension: 0.2,
+                            borderCapStyle: 'round',
+                            borderJoinStyle: 'round'
+                        },
+                        point: {
+                            hitRadius: 10,
+                            hoverRadius: 6
+                        }
+                    },
+                    animation: {
+                        duration: 800,
+                        easing: 'easeOutQuart'
+                    },
+                    layout: {
+                        padding: {
+                            top: 5,
+                            right: 10,
+                            bottom: 5,
+                            left: 5
+                        }
+                    }
+                }
+            });
+            
+            // Update chart size
+            setTimeout(() => {
+                if (tankChart) {
+                    tankChart.resize();
+                }
+            }, 100);
+        }
+        
+        // Update statistik graf
+        function updateGraphStats(data, tankId) {
+            if (!data || data.length === 0) {
+                document.getElementById('statPoints').textContent = '0';
+                document.getElementById('statAvg').textContent = '0 m';
+                document.getElementById('statMax').textContent = '0 m';
+                document.getElementById('statMin').textContent = '0 m';
+                document.getElementById('statStatus').textContent = 'NO DATA';
+                return;
+            }
+            
+            const values = data.map(d => parseFloat(d.value));
+            const max = Math.max(...values).toFixed(3);
+            const min = Math.min(...values).toFixed(3);
+            const avg = (values.reduce((a, b) => a + b, 0) / values.length).toFixed(3);
+            const latestValue = values[values.length - 1];
+            const status = getLevelStatus(latestValue);
+            
+            document.getElementById('statPoints').textContent = data.length;
+            document.getElementById('statAvg').textContent = `${avg} m`;
+            document.getElementById('statMax').textContent = `${max} m`;
+            document.getElementById('statMin').textContent = `${min} m`;
+            document.getElementById('statStatus').textContent = status.label;
+            
+            // Color status
+            const statStatus = document.getElementById('statStatus');
+            statStatus.style.color = `var(--${status.color})`;
+            
+            // Jika nilai melebihi 20, tunjuk warning
+            if (parseFloat(max) > 20) {
+                document.getElementById('statMax').style.color = 'var(--warning)';
+                document.getElementById('statMax').innerHTML = `${max} m <i class="fas fa-exclamation-triangle" style="color: var(--warning); font-size: 12px; margin-left: 5px;"></i>`;
+            }
+        }
+        
+        // Fungsi untuk load data REAL dari Supabase
+        async function loadRealTankData(animated = false) {
+            try {
+                if (!supabaseClient) {
+                    if (!initializeSupabase()) {
+                        throw new Error('Supabase not initialized');
+                    }
+                }
+                
+                // Show loading state jika bukan animated refresh
+                if (!animated) {
+                    document.getElementById('tanksGrid').innerHTML = 
+                        '<div class="loading"><div class="loading-spinner"></div><p>Loading REAL data from Supabase...</p></div>';
+                    
+                    document.getElementById('connectionStatus').textContent = 'Fetching data...';
+                    document.querySelector('.status-dot').style.background = '#f9ab00';
+                }
+                
+                console.log('Fetching REAL data from Supabase...');
+                
+                // Strategy 1: Try to get latest data for each tank
+                const { data: allData, error } = await supabaseClient
+                    .from('tank_data')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(100); // Get more records to ensure we have data for all tanks
+                
+                if (error) {
+                    console.error('Supabase query error:', error);
+                    throw error;
+                }
+                
+                console.log(`Received ${allData?.length || 0} records from Supabase`);
+                
+                if (!allData || allData.length === 0) {
+                    console.warn('No data found in Supabase. Table might be empty.');
+                    showNoDataWarning();
+                    return;
+                }
+                
+                // Process data: Group by tank tag and get latest
+                const tankMap = new Map();
+                let latestTimestamp = null;
+                
+                allData.forEach(record => {
+                    const tankId = record.tag;
+                    const recordTime = new Date(record.created_at);
+                    
+                    // Track latest timestamp overall
+                    if (!latestTimestamp || recordTime > latestTimestamp) {
+                        latestTimestamp = recordTime;
+                    }
+                    
+                    // Keep only the latest record for each tank
+                    if (!tankMap.has(tankId) || recordTime > new Date(tankMap.get(tankId).created_at)) {
+                        tankMap.set(tankId, {
+                            id: record.id,
+                            tag: tankId,
+                            value: parseFloat(record.value) || 0,
+                            created_at: record.created_at
+                        });
+                    }
+                });
+                
+                // Update global timestamp
+                lastDataTimestamp = latestTimestamp;
+                
+                // Create array of processed data
+                const processedData = Array.from(tankMap.values());
+                console.log(`Processed ${processedData.length} unique tanks with real data`);
+                
+                // Generate ALL 21 tanks (TJ01-TJ21)
+                const allTanks = [];
+                let tanksWithData = 0;
+                
+                for (let i = 1; i <= 21; i++) {
+                    const tankId = `TJ${i.toString().padStart(2, '0')}`;
+                    const existingData = processedData.find(t => t.tag === tankId);
+                    
+                    if (existingData) {
+                        // We have real data for this tank
+                        tanksWithData++;
+                        allTanks.push({
+                            id: existingData.id,
+                            tag: tankId,
+                            value: parseFloat(existingData.value),
+                            created_at: existingData.created_at
+                        });
+                    } else {
+                        // No data for this tank - use placeholder with value 0
+                        allTanks.push({
+                            id: i,
+                            tag: tankId,
+                            value: 0,
+                            created_at: new Date().toISOString(),
+                            noData: true
+                        });
+                    }
+                }
+                
+                // Sort by tank number
+                const newTankData = allTanks.sort((a, b) => {
+                    const numA = parseInt(a.tag.replace('TJ', ''));
+                    const numB = parseInt(b.tag.replace('TJ', ''));
+                    return numA - numB;
+                });
+                
+                console.log(`Total tanks with data: ${tanksWithData}/21`);
+                console.log('Sample tank data:', newTankData.slice(0, 3));
+                
+                // Jika animated refresh, update setiap tank card dengan animation
+                if (animated && tankData.length > 0) {
+                    // Update setiap tank card dengan animation
+                    newTankData.forEach((newTank, index) => {
+                        const oldTank = tankData.find(t => t.tag === newTank.tag);
+                        if (oldTank && (oldTank.value !== newTank.value || oldTank.created_at !== newTank.created_at)) {
+                            // Delay sedikit untuk setiap tank supaya animation berperingkat
+                            setTimeout(() => {
+                                updateTankCard(newTank.tag, newTank);
+                            }, index * 50); // 50ms delay antara setiap tank
+                        }
+                    });
+                    
+                    // Update tankData untuk reference seterusnya
+                    tankData = newTankData;
+                    
+                    // Update dashboard statistics
+                    updateDashboardStats(newTankData);
+                    
+                } else {
+                    // First load atau non-animated refresh
+                    tankData = newTankData;
+                    updateDashboard();
+                }
+                
+                // Update connection status
+                document.getElementById('connectionStatus').textContent = tanksWithData > 0 ? 
+                    'Connected to Database' : 'Connected to Database - No Data';
+                document.querySelector('.status-dot').style.background = tanksWithData > 0 ? 
+                    'var(--normal)' : 'var(--warning)';
+                
+                // Update data count
+                document.getElementById('dataCount').textContent = `(${tanksWithData}/21)`;
+                
+                // Update data timestamp
+                if (lastDataTimestamp) {
+                    const timeAgo = getTimeAgo(lastDataTimestamp);
+                    document.getElementById('dataTimestamp').textContent = `Latest data: ${timeAgo}`;
+                }
+                
+                // Show success feedback jika bukan animated refresh
+                if (!animated) {
+                    const refreshBtn = document.querySelector('.refresh-btn');
+                    const originalHTML = refreshBtn.innerHTML;
+                    refreshBtn.innerHTML = '<i class="fas fa-check"></i> Data Loaded';
+                    refreshBtn.style.background = 'var(--normal)';
+                    
+                    setTimeout(() => {
+                        refreshBtn.innerHTML = originalHTML;
+                        refreshBtn.style.background = '#1a73e8';
+                    }, 2000);
+                }
+                
+            } catch (error) {
+                console.error('Error loading REAL tank data:', error);
+                
+                // Update connection status
+                document.getElementById('connectionStatus').textContent = 'Connection Error';
+                document.querySelector('.status-dot').style.background = 'var(--critical)';
+                
+                // Show error in UI
+                document.getElementById('systemStatus').textContent = 'ERROR';
+                document.getElementById('systemDetail').textContent = 'Failed to load data from database';
+                document.getElementById('statusCard').className = 'summary-card critical';
+                
+                // Show error message in tank grid
+                document.getElementById('tanksGrid').innerHTML = `
+                    <div style="grid-column: 1/-1; text-align: center; padding: 40px; color: #5f6368;">
+                        <i class="fas fa-exclamation-triangle" style="font-size: 48px; color: var(--critical); margin-bottom: 20px;"></i>
+                        <h3>Connection Error</h3>
+                        <p>Failed to load data from Supabase:</p>
+                        <p style="color: var(--critical); font-size: 12px; background: #fce8e6; padding: 10px; border-radius: 6px; margin-top: 10px;">
+                            ${error.message || 'Unknown error'}
+                        </p>
+                        <button onclick="manualRefreshData()" style="margin-top: 20px; padding: 10px 20px; background: #1a73e8; color: white; border: none; border-radius: 6px; cursor: pointer;">
+                            <i class="fas fa-redo"></i> Retry Connection
+                        </button>
+                    </div>
+                `;
+            }
+        }
+        
+        // Update dashboard statistics sahaja (tanpa recreate semua tank cards)
+        function updateDashboardStats(tanksWithData) {
+            if (tanksWithData.length === 0) return;
+            
+            // Filter tanks dengan data sahaja (value > 0)
+            const tanksWithDataOnly = tanksWithData.filter(t => t.value > 0);
+            
+            if (tanksWithDataOnly.length > 0) {
+                const levels = tanksWithDataOnly.map(t => parseFloat(t.value));
+                const maxLevel = Math.max(...levels).toFixed(3);
+                const minLevel = Math.min(...levels).toFixed(3);
+                
+                const maxTank = tanksWithDataOnly.find(t => parseFloat(t.value) == parseFloat(maxLevel));
+                const minTank = tanksWithDataOnly.find(t => parseFloat(t.value) == parseFloat(minLevel));
+                
+                // Kira status counts untuk tanks dengan data sahaja
+                let criticalCount = 0, warningCount = 0, normalCount = 0;
+                tanksWithDataOnly.forEach(tank => {
+                    const status = getLevelStatus(tank.value);
+                    if (status.status === 'critical') criticalCount++;
+                    else if (status.status === 'warning') warningCount++;
+                    else normalCount++;
+                });
+                
+                // Update operational status
+                updateOperationalStatus(tanksWithData);
+                
+                // Update highest level card dengan animation
+                const maxLevelValue = document.getElementById('maxLevelValue');
+                const maxLevelDetail = document.getElementById('maxTankDetail');
+                const maxLevelCard = document.getElementById('maxLevelCard');
+                
+                if (maxLevelValue.textContent !== `${maxLevel} m`) {
+                    maxLevelValue.textContent = `${maxLevel} m`;
+                    const maxTankName = maxTank ? (tankNames[maxTank.tag] || maxTank.tag) : 'Unknown';
+                    maxLevelDetail.textContent = maxTankName;
+                    
+                    // Update card color for highest level
+                    const maxStatus = getLevelStatus(parseFloat(maxLevel));
+                    maxLevelCard.className = `summary-card ${maxStatus.status}`;
+                    maxLevelValue.style.color = `var(--${maxStatus.color})`;
+                    
+                    // Add pulse animation
+                    maxLevelCard.style.animation = 'pulse-scale 1.2s ease-in-out';
+                    setTimeout(() => {
+                        maxLevelCard.style.animation = '';
+                    }, 1200);
+                }
+                
+                // Update lowest level card dengan animation
+                const minLevelValue = document.getElementById('minLevelValue');
+                const minLevelDetail = document.getElementById('minTankDetail');
+                const minLevelCard = document.getElementById('minLevelCard');
+                
+                if (minLevelValue.textContent !== `${minLevel} m`) {
+                    minLevelValue.textContent = `${minLevel} m`;
+                    const minTankName = minTank ? (tankNames[minTank.tag] || minTank.tag) : 'Unknown';
+                    minLevelDetail.textContent = minTankName;
+                    
+                    // Update card color for lowest level
+                    const minStatus = getLevelStatus(parseFloat(minLevel));
+                    minLevelCard.className = `summary-card ${minStatus.status}`;
+                    minLevelValue.style.color = `var(--${minStatus.color})`;
+                    
+                    // Add pulse animation
+                    minLevelCard.style.animation = 'pulse-scale 1.2s ease-in-out';
+                    setTimeout(() => {
+                        minLevelCard.style.animation = '';
+                    }, 1200);
+                }
+                
+                // Update system status card
+                const systemStatus = document.getElementById('systemStatus');
+                const systemDetail = document.getElementById('systemDetail');
+                const statusCard = document.getElementById('statusCard');
+                
+                let newStatusText = 'NORMAL';
+                let newStatusColor = 'normal';
+                let newDetailText = `${tanksWithDataOnly.length} tanks with data`;
+                
+                if (criticalCount > 0) {
+                    newStatusText = 'CRITICAL';
+                    newStatusColor = 'critical';
+                    newDetailText = `${criticalCount} tank(s) in HIGH HIGH/LOW LOW`;
+                } else if (warningCount > 0) {
+                    newStatusText = 'WARNING';
+                    newStatusColor = 'warning';
+                    newDetailText = `${warningCount} tank(s) in HIGH/LOW`;
+                }
+                
+                // Check if status changed
+                if (systemStatus.textContent !== newStatusText) {
+                    systemStatus.textContent = newStatusText;
+                    systemStatus.style.color = `var(--${newStatusColor})`;
+                    systemDetail.textContent = newDetailText;
+                    statusCard.className = `summary-card ${newStatusColor}`;
+                    
+                    // Add pulse animation
+                    statusCard.style.animation = 'pulse-scale 1.2s ease-in-out';
+                    setTimeout(() => {
+                        statusCard.style.animation = '';
+                    }, 1200);
+                }
+                
+                // Update sidebar stats
+                document.getElementById('normalCount').textContent = normalCount;
+                document.getElementById('warningCount').textContent = warningCount;
+                document.getElementById('criticalCount').textContent = criticalCount;
+                document.getElementById('lastUpdateTime').textContent = 
+                    new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit' });
+                
+                // Update detailed statistics
+                updateDetailedStats(tanksWithDataOnly);
+                
+                // Update alerts
+                updateAlerts(tanksWithDataOnly);
+            } else {
+                // No tanks have data
+                showNoDataInTanks();
+            }
+            
+            // Update sync time
+            document.getElementById('lastSyncTime').textContent = 
+                new Date().toLocaleTimeString('ms-MY');
+        }
+        
+        // Show warning when no data is found
+        function showNoDataWarning() {
+            document.getElementById('connectionStatus').textContent = 'Connected to Database - No Data';
+            document.querySelector('.status-dot').style.background = 'var(--warning)';
+            
+            document.getElementById('tanksGrid').innerHTML = `
+                <div style="grid-column: 1/-1; text-align: center; padding: 40px; color: #5f6368;">
+                    <i class="fas fa-database" style="font-size: 48px; margin-bottom: 20px;"></i>
+                    <h3>No Data Found</h3>
+                    <p>The tank_data table is empty or has no records.</p>
+                    <p>Please insert data into your Supabase table.</p>
+                    <div style="margin-top: 20px; padding: 15px; background: #f0f7ff; border-radius: 8px; text-align: left; max-width: 600px; margin: 20px auto;">
+                        <h4>Quick Fix:</h4>
+                        <p>1. Go to Supabase Dashboard</p>
+                        <p>2. Open Table Editor for "tank_data"</p>
+                        <p>3. Insert sample data with columns: id, tag, value, created_at</p>
+                        <p>4. Click Refresh button above</p>
+                    </div>
+                </div>
+            `;
+        }
+        
+        // Fungsi untuk update operational status card
+        function updateOperationalStatus(tankData) {
+            const operationalCard = document.getElementById('operationalCard');
+            const operationalValue = document.getElementById('operationalValue');
+            const operationalDetail = document.getElementById('operationalDetail');
+            const operationalProgress = document.getElementById('operationalProgress');
+            
+            if (tankData.length === 0) {
+                operationalValue.textContent = '--%';
+                operationalDetail.textContent = '--/21 tanks normal';
+                operationalProgress.style.width = '0%';
+                return;
+            }
+            
+            // Kira jumlah tank normal (with data)
+            let normalCount = 0;
+            let tanksWithData = 0;
+            
+            tankData.forEach(tank => {
+                if (tank.value > 0) { // Tank has data
+                    tanksWithData++;
+                    const status = getLevelStatus(tank.value);
+                    if (status.status === 'normal') normalCount++;
+                }
+            });
+            
+            // Kira percentage
+            const operationalPercentage = tanksWithData > 0 ? 
+                Math.round((normalCount / tanksWithData) * 100) : 0;
+            
+            // Check if value changed
+            const oldPercentage = operationalValue.textContent.replace('%', '');
+            if (oldPercentage !== operationalPercentage.toString()) {
+                operationalValue.textContent = `${operationalPercentage}%`;
+                operationalDetail.textContent = tanksWithData > 0 ? 
+                    `${normalCount}/${tanksWithData} tanks normal` : 'No data available';
+                operationalProgress.style.width = `${operationalPercentage}%`;
+                
+                // Update card color based on percentage
+                if (tanksWithData === 0) {
+                    operationalCard.className = 'summary-card critical';
+                    operationalProgress.className = 'progress-bar progress-critical';
+                } else if (operationalPercentage >= 80) {
+                    operationalCard.className = 'summary-card normal';
+                    operationalProgress.className = 'progress-bar progress-normal';
+                } else if (operationalPercentage >= 50) {
+                    operationalCard.className = 'summary-card warning';
+                    operationalProgress.className = 'progress-bar progress-warning';
+                } else {
+                    operationalCard.className = 'summary-card critical';
+                    operationalProgress.className = 'progress-bar progress-critical';
+                }
+                
+                // Add animation
+                operationalCard.style.animation = 'pulse-scale 1.2s ease-in-out';
+                setTimeout(() => {
+                    operationalCard.style.animation = '';
+                }, 1200);
+            }
+        }
+        
+        // Fungsi untuk kemas kini dashboard
+        function updateDashboard() {
+            // Update tank grid - SEMUA TANK NAMPAK SEKALIGUS
+            const tanksGrid = document.getElementById('tanksGrid');
+            if (tankData.length > 0) {
+                tanksGrid.innerHTML = tankData.map(createTankCard).join('');
+            }
+            
+            // Kira statistik jika ada data
+            if (tankData.length > 0) {
+                // Filter tanks dengan data sahaja (value > 0)
+                const tanksWithData = tankData.filter(t => t.value > 0);
+                
+                if (tanksWithData.length > 0) {
+                    updateDashboardStats(tankData);
+                } else {
+                    // No tanks have data
+                    showNoDataInTanks();
+                }
+            }
+            
+            // Update sync time
+            document.getElementById('lastSyncTime').textContent = 
+                new Date().toLocaleTimeString('ms-MY');
+        }
+        
+        // Show when tanks exist but no data
+        function showNoDataInTanks() {
+            document.getElementById('operationalValue').textContent = '0%';
+            document.getElementById('operationalDetail').textContent = '0/21 tanks with data';
+            document.getElementById('operationalProgress').style.width = '0%';
+            document.getElementById('operationalCard').className = 'summary-card critical';
+            
+            document.getElementById('maxLevelValue').textContent = '--';
+            document.getElementById('maxTankDetail').textContent = 'No data';
+            document.getElementById('maxLevelCard').className = 'summary-card critical';
+            
+            document.getElementById('minLevelValue').textContent = '--';
+            document.getElementById('minTankDetail').textContent = 'No data';
+            document.getElementById('minLevelCard').className = 'summary-card critical';
+            
+            document.getElementById('systemStatus').textContent = 'NO DATA';
+            document.getElementById('systemDetail').textContent = 'All tanks have zero readings';
+            document.getElementById('statusCard').className = 'summary-card critical';
+            
+            // Update sidebar stats
+            document.getElementById('normalCount').textContent = '0';
+            document.getElementById('warningCount').textContent = '0';
+            document.getElementById('criticalCount').textContent = '0';
+            
+            // Update detailed stats
+            document.getElementById('detailedStats').innerHTML = `
+                <tr><td colspan="3" style="text-align: center; padding: 30px; color: var(--critical);">
+                    <i class="fas fa-exclamation-triangle"></i> No sensor data available
+                </td></tr>
+            `;
+            
+            // Update alerts
+            document.getElementById('alertsList').innerHTML = `
+                <div style="text-align: center; padding: 30px; color: #5f6368;">
+                    <i class="fas fa-exclamation-triangle" style="font-size: 36px; color: var(--critical); margin-bottom: 15px;"></i>
+                    <p>No sensor data available</p>
+                    <p style="font-size: 11px;">All tank readings are zero</p>
+                </div>
+            `;
+            document.getElementById('alertCount').textContent = '(0)';
+        }
+        
+        // Fungsi untuk update detailed statistics
+        function updateDetailedStats(tanksWithData) {
+            if (tanksWithData.length === 0) return;
+            
+            const levels = tanksWithData.map(t => parseFloat(t.value));
+            
+            // Count statuses
+            let highHighCount = 0, highCount = 0, lowCount = 0, lowLowCount = 0, normalCount = 0;
+            tanksWithData.forEach(tank => {
+                const level = tank.value;
+                if (level >= THRESHOLDS.HIGH_HIGH) highHighCount++;
+                else if (level >= THRESHOLDS.HIGH) highCount++;
+                else if (level <= THRESHOLDS.LOW_LOW) lowLowCount++;
+                else if (level <= THRESHOLDS.LOW) lowCount++;
+                else normalCount++;
+            });
+            
+            // Calculate operational percentage
+            const operationalPercentage = Math.round((normalCount / tanksWithData.length) * 100);
+            
+            document.getElementById('detailedStats').innerHTML = `
+                <tr>
+                    <td>Operational Status</td>
+                    <td><strong>${operationalPercentage}%</strong></td>
+                    <td><span class="${operationalPercentage >= 80 ? 'status-normal' : (operationalPercentage >= 50 ? 'status-warning' : 'status-critical')}">
+                        ${operationalPercentage >= 80 ? 'GOOD' : (operationalPercentage >= 50 ? 'FAIR' : 'POOR')}
+                    </span></td>
+                </tr>
+                <tr>
+                    <td>Maximum Level</td>
+                    <td><strong>${Math.max(...levels).toFixed(3)} m</strong></td>
+                    <td><span class="${Math.max(...levels) >= THRESHOLDS.HIGH_HIGH ? 'status-critical' : (Math.max(...levels) >= THRESHOLDS.HIGH ? 'status-warning' : 'status-normal')}">
+                        ${Math.max(...levels) >= THRESHOLDS.HIGH_HIGH ? 'HIGH HIGH' : (Math.max(...levels) >= THRESHOLDS.HIGH ? 'HIGH' : 'NORMAL')}
+                    </span></td>
+                </tr>
+                <tr>
+                    <td>Minimum Level</td>
+                    <td><strong>${Math.min(...levels).toFixed(3)} m</strong></td>
+                    <td><span class="${Math.min(...levels) <= THRESHOLDS.LOW_LOW ? 'status-critical' : (Math.min(...levels) <= THRESHOLDS.LOW ? 'status-warning' : 'status-normal')}">
+                        ${Math.min(...levels) <= THRESHOLDS.LOW_LOW ? 'LOW LOW' : (Math.min(...levels) <= THRESHOLDS.LOW ? 'LOW' : 'NORMAL')}
+                    </span></td>
+                </tr>
+                <tr>
+                    <td>Tanks in HIGH HIGH</td>
+                    <td><strong>${highHighCount}</strong></td>
+                    <td><span class="status-critical">CRITICAL</span></td>
+                </tr>
+                <tr>
+                    <td>Tanks in HIGH</td>
+                    <td><strong>${highCount}</strong></td>
+                    <td><span class="status-warning">WARNING</span></td>
+                </tr>
+                <tr>
+                    <td>Tanks in LOW</td>
+                    <td><strong>${lowCount}</strong></td>
+                    <td><span class="status-warning">WARNING</span></td>
+                </tr>
+                <tr>
+                    <td>Tanks in LOW LOW</td>
+                    <td><strong>${lowLowCount}</strong></td>
+                    <td><span class="status-critical">CRITICAL</span></td>
+                </tr>
+                <tr>
+                    <td>Normal Tanks</td>
+                    <td><strong>${normalCount}</strong></td>
+                    <td><span class="status-normal">OK</span></td>
+                </tr>
+            `;
+        }
+        
+        // Fungsi untuk update alerts
+        function updateAlerts(tanksWithData) {
+            const alertsList = document.getElementById('alertsList');
+            const alerts = [];
+            
+            // Check for alert tanks
+            tanksWithData.forEach(tank => {
+                const status = getLevelStatus(tank.value);
+                const time = new Date(tank.created_at);
+                const tankName = tankNames[tank.tag] || tank.tag;
+                
+                if (status.alertType) {
+                    const alertTime = time.toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit' });
+                    
+                    alerts.push(`
+                        <div class="alert-item ${status.alertClass}">
+                            <strong>${tankName} - ${status.label}</strong><br>
+                            Level: ${tank.value.toFixed(3)} m
+                            <div class="alert-time">
+                                ${alertTime}
+                            </div>
+                        </div>
+                    `);
+                }
+            });
+            
+            if (alerts.length === 0) {
+                alertsList.innerHTML = `
+                    <div style="text-align: center; padding: 30px; color: #5f6368;">
+                        <i class="fas fa-check-circle" style="font-size: 36px; color: var(--normal); margin-bottom: 15px;"></i>
+                        <p>No active alerts</p>
+                        <p style="font-size: 11px;">All tanks operating normally</p>
+                    </div>
+                `;
+            } else {
+                // Sort alerts: critical first
+                const sortedAlerts = alerts.sort((a, b) => {
+                    const isACritical = a.includes('alert-critical');
+                    const isBCritical = b.includes('alert-critical');
+                    if (isACritical && !isBCritical) return -1;
+                    if (!isACritical && isBCritical) return 1;
+                    return 0;
+                });
+                
+                alertsList.innerHTML = sortedAlerts.join('');
+                
+                // Update title
+                const alertTitle = document.querySelector('.alerts-panel h3');
+                if (alertTitle) {
+                    alertTitle.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Active Alerts <span id="alertCount">(${alerts.length})</span>`;
+                }
+            }
+            
+            // Update alert count
+            document.getElementById('alertCount').textContent = `(${alerts.length})`;
+        }
+        
+        // FUNGSI BARU: Multi-Tank Search dengan TJ01, TJ02, dll
+        function filterTanks() {
+            const searchInput = document.getElementById('tankSearch').value.toUpperCase().trim();
+            const tankCards = document.querySelectorAll('.tank-card');
+            
+            // Jika kosong, tunjuk semua tank
+            if (!searchInput) {
+                tankCards.forEach(card => {
+                    card.style.display = 'block';
+                });
+                return;
+            }
+            
+            // Split input oleh comma, space, atau newline
+            const searchTerms = searchInput.split(/[, \n]+/).filter(term => term.trim() !== '');
+            
+            // Jika hanya satu term (backwards compatibility)
+            if (searchTerms.length === 1) {
+                const singleTerm = searchTerms[0];
+                tankCards.forEach(card => {
+                    const tankId = card.getAttribute('data-tank-id').toUpperCase();
+                    
+                    if (tankId.includes(singleTerm)) {
+                        card.style.display = 'block';
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
+            } else {
+                // Multiple terms - cari yang match ANY term
+                tankCards.forEach(card => {
+                    const tankId = card.getAttribute('data-tank-id').toUpperCase();
+                    
+                    let isMatch = false;
+                    
+                    // Check setiap search term
+                    for (const term of searchTerms) {
+                        const cleanTerm = term.trim().toUpperCase();
+                        if (tankId.includes(cleanTerm)) {
+                            isMatch = true;
+                            break;
+                        }
+                    }
+                    
+                    card.style.display = isMatch ? 'block' : 'none';
+                });
+            }
+            
+            // Update result count
+            const visibleTanks = document.querySelectorAll('.tank-card[style="display: block"]').length;
+            const totalTanks = tankCards.length;
+            document.querySelector('#dataCount').textContent = `(${visibleTanks}/${totalTanks} visible)`;
+        }
+        
+        // Fungsi untuk dapatkan "time ago" string
+        function getTimeAgo(date) {
+            const now = new Date();
+            const diffMs = now - date;
+            const diffMins = Math.floor(diffMs / 60000);
+            const diffHours = Math.floor(diffMs / 3600000);
+            const diffDays = Math.floor(diffHours / 24);
+            
+            if (diffMins < 1) return 'just now';
+            if (diffMins === 1) return '1 minute ago';
+            if (diffMins < 60) return `${diffMins} minutes ago`;
+            if (diffHours === 1) return '1 hour ago';
+            if (diffHours < 24) return `${diffHours} hours ago`;
+            if (diffDays === 1) return 'yesterday';
+            if (diffDays < 7) return `${diffDays} days ago`;
+            if (diffDays < 30) return `${Math.floor(diffDays/7)} weeks ago`;
+            return 'over a month ago';
+        }
+        
+        // Fungsi untuk kemas kini tarikh dan masa
+        function updateDateTime() {
+            const now = new Date();
+            const options = { 
+                weekday: 'long', 
+                year: 'numeric', 
+                month: 'long', 
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            };
+            document.getElementById('currentDateTime').textContent = 
+                now.toLocaleDateString('ms-MY', options);
+        }
+        
+        // Initialize dashboard
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeSupabase();
+            updateDateTime();
+            
+            // Load real data immediately
+            loadRealTankData();
+            
+            // Auto-refresh data setiap 10 saat DENGAN ANIMATION
+            autoRefreshInterval = setInterval(() => {
+                animatedRefreshAllTanks();
+            }, 10000);
+            
+            // Update countdown timer setiap saat
+            setInterval(updateRefreshCountdown, 1000);
+            
+            // Update time setiap saat
+            setInterval(updateDateTime, 1000);
+            
+            // Close modal on ESC key
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    closeGraphModal();
+                }
+            });
+            
+            // Close modal when clicking outside
+            document.getElementById('graphModal').addEventListener('click', (e) => {
+                if (e.target.id === 'graphModal') {
+                    closeGraphModal();
+                }
+            });
+            
+            // Auto-fill search example on focus
+            const searchBox = document.getElementById('tankSearch');
+            searchBox.addEventListener('focus', function() {
+                if (!this.value) {
+                    this.placeholder = 'Contoh: TJ01, TJ05, TJ10 atau TJ01 TJ05 TJ10';
+                }
+            });
+            
+            searchBox.addEventListener('blur', function() {
+                this.placeholder = 'Search tanks (e.g.: TJ01, TJ05, TJ10...)';
+            });
+        });
+    </script>
+</body>
+</html>
